@@ -16,24 +16,29 @@ class DogViewModel: ObservableObject {
     private let notificationCenter = UNUserNotificationCenter.current()
     
     let didRequestPermissionKey = "didRequestNotificationPermissionOnFirstLaunch"
+    let dailyReminderNotificationIdentifier = "dailyDogLikeReminder"
     
     init(repository: DogRepositoryProtocol = DogRepository()) {
         self.repository = repository
-        
         let defaults = UserDefaults.standard
+        
         if !defaults.bool(forKey: didRequestPermissionKey) {
             print("UserDefaults: Flag '\(didRequestPermissionKey)' nicht gesetzt. Führe initiale Berechtigungsanfrage aus.")
             
             Task {
                 await checkAndRequestNotificationAuthorization()
-                defaults.set(true, forKey: didRequestPermissionKey)
-                print("userDefaults: Flag '\(didRequestPermissionKey)' auf true gesetzt.")
+//                defaults.set(true, forKey: didRequestPermissionKey)
+//                print("userDefaults: Flag '\(didRequestPermissionKey)' auf true gesetzt.")
             }
         } else {
             print("UserDefaults: Flag '\(didRequestPermissionKey)' bereits gesetzt. Skippe initiale Berechtigungsanfrage.")
             Task {
                 let settings = await notificationCenter.notificationSettings()
-                self.areNotificationsAllowed = (settings.authorizationStatus == .authorized)
+                let isAuthorized = (settings.authorizationStatus == .authorized)
+                self.areNotificationsAllowed = isAuthorized
+                if isAuthorized {
+                    await scheduleDailyReminderNotificationIfNeeded()
+                }
             }
         }
         fetchRandomDogImage()
@@ -41,25 +46,75 @@ class DogViewModel: ObservableObject {
     
     func checkAndRequestNotificationAuthorization() async {
         do {
-            let settings = await notificationCenter.notificationSettings()
-            var currentStatusAllowed = (settings.authorizationStatus == .authorized)
+            let settingsBeforeRequest = await notificationCenter.notificationSettings()
+            let statusBeforeRequest = settingsBeforeRequest.authorizationStatus
+            var currentStatusAllowed = (statusBeforeRequest == .authorized)
             
-            if settings.authorizationStatus == .notDetermined {
+            
+            if statusBeforeRequest == .notDetermined {
                 print("Berechtigungsstatus: Nicht festgelegt. Fordere an...")
                 let granted = try await notificationCenter.requestAuthorization(options: [.alert, .badge, .sound])
                 print("Berechtigung erteilt: \(granted)")
                 currentStatusAllowed = granted
             } else {
-                print("Berechtigungsstatus: \(settings.authorizationStatus)")
+                print("Berechtigungsstatus: \(statusBeforeRequest)")
             }
             
-            self.areNotificationsAllowed = currentStatusAllowed
+            let settingsAfterRequest = await notificationCenter.notificationSettings()
+            let finalStatus = settingsAfterRequest.authorizationStatus
+            
+            if statusBeforeRequest == .notDetermined && finalStatus != .notDetermined {
+                UserDefaults.standard.set(true, forKey: didRequestPermissionKey)
+                print("UserDefault: Flag '\(didRequestPermissionKey)' wurde erfolgreich gesetzt.")
+            } else if finalStatus != .notDetermined && !UserDefaults.standard.bool(forKey: didRequestPermissionKey) {
+                UserDefaults.standard.set(true, forKey: didRequestPermissionKey)
+                print("UserDefault: Flag '\(didRequestPermissionKey)' wurde erfolgreich gesetzt.")
+            }
+            self.areNotificationsAllowed = (finalStatus == .authorized)
             self.errorMessage = nil
+            
+            if currentStatusAllowed {
+                await scheduleDailyReminderNotificationIfNeeded()
+            }
             
         } catch {
             print("Fehler bei Benachrichtigungs-Berechtigung: \(error.localizedDescription)")
             self.errorMessage = "Fehler bei der Berechtigung der Benachrichtigungen: \(error.localizedDescription)"
             self.areNotificationsAllowed = false
+        }
+    }
+    
+    func scheduleDailyReminderNotificationIfNeeded() async {
+        guard self.areNotificationsAllowed else {
+            print("Tägliche Erinnerung nicht möglich: Benachrichtigungen nicht erlaubt.")
+            return
+        }
+        
+        do {
+            let pendingRequests = try await notificationCenter.pendingNotificationRequests()
+            if pendingRequests.contains(where: { $0.identifier == dailyReminderNotificationIdentifier }) {
+                print("Tägliche Erinnerung bereits geplant.")
+                return
+            }
+            print("Tägliche Erinnerung wird geplant...")
+            
+            let content = UNMutableNotificationContent()
+            content.title = "🐶🐶🐶 Zeit für DogLike 🐶🐶🐶!"
+            content.body = "Wer wartet heute darauf, von dir entdeckt zu werden? Offne die App und finde es heraus!"
+            content.sound = .default
+            
+            var dateComponents = DateComponents()
+            dateComponents.hour = 10
+            dateComponents.minute = 0
+            let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents, repeats: true)
+            
+            let request = UNNotificationRequest(identifier: dailyReminderNotificationIdentifier, content: content, trigger: trigger)
+            try await notificationCenter.add(request)
+            print("Tägliche Erinnerung für 10:00 Uhr geplant.")
+            
+        } catch {
+            print("Fehler beim Planen der täglichen Erinnerung: \(error.localizedDescription)")
+            self.errorMessage = "Fehler beim Planen der täglichen Erinnerung: \(error.localizedDescription)"
         }
     }
     
