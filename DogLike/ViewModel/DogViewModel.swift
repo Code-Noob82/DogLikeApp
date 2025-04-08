@@ -4,65 +4,151 @@ import UserNotifications
 @MainActor
 class DogViewModel: ObservableObject {
     @Published var dogImageURL: URL?
-    
     @Published var likeCount = 0
     @Published var dislikeCount = 0
-    
     @Published var breedName = ""
     
+    @Published var errorMessage: String?
+    @Published var areNotificationsAllowed = false
+    @Published var reminderText: String? = ""
+    
     private var repository: DogRepositoryProtocol
+    private let notificationCenter = UNUserNotificationCenter.current()
+    
+    let didRequestPermissionKey = "didRequestNotificationPermissionOnFirstLaunch"
     
     init(repository: DogRepositoryProtocol = DogRepository()) {
         self.repository = repository
+        
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: didRequestPermissionKey) {
+            print("UserDefaults: Flag '\(didRequestPermissionKey)' nicht gesetzt. Führe initiale Berechtigungsanfrage aus.")
+            
+            Task {
+                await checkAndRequestNotificationAuthorization()
+                defaults.set(true, forKey: didRequestPermissionKey)
+                print("userDefaults: Flag '\(didRequestPermissionKey)' auf true gesetzt.")
+            }
+        } else {
+            print("UserDefaults: Flag '\(didRequestPermissionKey)' bereits gesetzt. Skippe initiale Berechtigungsanfrage.")
+            Task {
+                let settings = await notificationCenter.notificationSettings()
+                self.areNotificationsAllowed = (settings.authorizationStatus == .authorized)
+            }
+        }
         fetchRandomDogImage()
     }
     
-    func fetchRandomDogImage() {
-        Task {
-            do {
-                let url = try await repository.fetchRandomDogImage()
-                if let breedName = extractBreedName(from: url.absoluteString) {
-                    self.breedName = breedName
-                } else {
-                    breedName = "No Breed found"
+    func checkAndRequestNotificationAuthorization() async {
+        do {
+            let settings = await notificationCenter.notificationSettings()
+            var currentStatusAllowed = (settings.authorizationStatus == .authorized)
+            
+            if settings.authorizationStatus == .notDetermined {
+                print("Berechtigungsstatus: Nicht festgelegt. Fordere an...")
+                let granted = try await notificationCenter.requestAuthorization(options: [.alert, .badge, .sound])
+                print("Berechtigung erteilt: \(granted)")
+                currentStatusAllowed = granted
+            } else {
+                print("Berechtigungsstatus: \(settings.authorizationStatus)")
+            }
+            
+            self.areNotificationsAllowed = currentStatusAllowed
+            self.errorMessage = nil
+            
+        } catch {
+            print("Fehler bei Benachrichtigungs-Berechtigung: \(error.localizedDescription)")
+            self.errorMessage = "Fehler bei der Berechtigung der Benachrichtigungen: \(error.localizedDescription)"
+            self.areNotificationsAllowed = false
+        }
+    }
+    
+    func scheduleNotification() async {
+        guard areNotificationsAllowed else {
+            print("Planen nicht möglich: Benachrichtigungen nicht erlaubt.")
+            self.errorMessage = "Bitte erlaube Benachrichtigungen in den Systemeinstellungen."
+            return
+        }
+        
+        self.errorMessage = nil
+        
+        let content = UNMutableNotificationContent()
+        content.title = "🐶🐶🐶 Hund des Tages 🐶🐶🐶"
+        content.body = "Der Hund des Tages ist ein \(breedName)."
+        content.badge = 1
+        content.sound = .defaultRingtone
+        
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+        let notificationRequest = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
+        
+        do {
+            try await self.notificationCenter.add(notificationRequest)
+            print("Benachrichtigung erfolgreich geplant.")
+        } catch {
+            print("Fehler bei, Planen der Benaachrichtigung: \(error)")
+            self.errorMessage = "Planen der Benachrichtigung fehlgeschlagen: \(error.localizedDescription)"
+        }
+    }
+    
+    func listScheduledNotifications() async {
+        do {
+            let notifications = await self.notificationCenter.pendingNotificationRequests()
+            print("--- Geplante Benachrichtigungen (\(notifications.count)) ---")
+            notifications.forEach {
+                print("ID: \($0.identifier), Titel: \($0.content.title)")
+            }
+            print("------------------------------------------------------")
+        } catch {
+            print("Fehler beim Abrufen geplanter Benachrichtigungen: \(error)")
+            self.errorMessage = "Fehler beim Abrufen geplanter Benachrichtigungen"
+        }
+    }
+        func fetchRandomDogImage() {
+            Task {
+                do {
+                    let url = try await repository.fetchRandomDogImage()
+                    if let breedName = extractBreedName(from: url.absoluteString) {
+                        self.breedName = breedName
+                    } else {
+                        breedName = "No Breed found"
+                    }
+                    dogImageURL = url
+                } catch {
+                    print("Error while loading: \(error)")
                 }
-                dogImageURL = url
-            } catch {
-                print("Error while loading: \(error)")
             }
         }
-    }
-    
-    func likeAction() {
-        likeCount += 1
-        fetchRandomDogImage()
-    }
-    
-    func dislikeAction() {
-        dislikeCount += 1
-        fetchRandomDogImage()
-    }
-    
-    func extractBreedName(from urlString: String) -> String? {
-        let searchKeyword = "breeds/"
-
-        guard let range = urlString.range(of: searchKeyword) else {
-            return nil
+        
+        func likeAction() {
+            likeCount += 1
+            fetchRandomDogImage()
         }
         
-        let substringFromBreed = urlString[range.upperBound...]
-        var breed = ""
-        for char in substringFromBreed {
-            if char == "/" {
-                break
+        func dislikeAction() {
+            dislikeCount += 1
+            fetchRandomDogImage()
+        }
+        
+        func extractBreedName(from urlString: String) -> String? {
+            let searchKeyword = "breeds/"
+            
+            guard let range = urlString.range(of: searchKeyword) else {
+                return nil
             }
-            breed.append(char)
+            
+            let substringFromBreed = urlString[range.upperBound...]
+            var breed = ""
+            for char in substringFromBreed {
+                if char == "/" {
+                    break
+                }
+                breed.append(char)
+            }
+            
+            return breed.isEmpty ? nil : breed
         }
         
-        return breed.isEmpty ? nil : breed
+        func greeting(name: String) -> String {
+            return "Welcome to DogLike, \(name)!"
+        }
     }
-    
-    func greeting(name: String) -> String {
-        return "Welcome to DogLike, \(name)!"
-    }
-}
