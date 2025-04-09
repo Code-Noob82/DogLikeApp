@@ -3,18 +3,20 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var viewModel = DogViewModel()
     
+    @State private var animateDislike = false
+    @State private var animateLike = false
+    
     var body: some View {
         VStack {
-            
             Spacer()
             
             Text(viewModel.breedName)
-                 .font(.largeTitle)
-                 .fontWeight(.bold)
-                 .foregroundColor(.black)
-                 .padding()
-                 .background(Color.blue.opacity(0.3))
-                 .cornerRadius(10)
+                .font(.largeTitle)
+                .fontWeight(.bold)
+                .foregroundColor(.black)
+                .padding()
+                .background(Color.blue.opacity(0.3))
+                .cornerRadius(10)
             
             Spacer()
             
@@ -33,29 +35,59 @@ struct ContentView: View {
             } else {
                 ProgressView()
             }
-
+            
             Spacer()
             
             HStack {
                 Button(action: {
                     viewModel.dislikeAction()
+                    animateDislike = true
+                    print("Dislike Button getippt! animateDislike: \(animateDislike)")
                 }) {
                     Image(systemName: "hand.thumbsdown")
                         .font(.system(size: 50))
+                        .symbolEffect(.bounce, options: .speed(1.5), isActive: animateDislike)
+                        .accessibilityLabel("Daumen runter")
                 }
                 .padding()
                 
                 Button(action: {
                     viewModel.likeAction()
+                    animateLike = true
+                    print("Like Button getippt! animateLike: \(animateLike)")
                 }) {
                     Image(systemName: "hand.thumbsup")
                         .font(.system(size: 50))
+                        .symbolEffect(.bounce, options: .speed(1.5), isActive: animateLike)
+                        .accessibilityLabel("Daumen hoch")
                 }
                 .padding()
+            }
+            Spacer()
+        }
+        .onChange(of: animateDislike) { oldValue, newValue in
+            if newValue {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    if animateDislike {
+                        animateDislike = false
+                        print("animateDislike zurückgesetzt.")
+                    }
+                }
+            }
+        }
+        .onChange(of: animateLike) { oldValue, newValue in
+            if newValue {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    if animateLike {
+                        animateLike = false
+                        print("animateLike zurückgesetzt.")
+                    }
+                }
             }
         }
     }
 }
+
 
 #Preview {
     ContentView()

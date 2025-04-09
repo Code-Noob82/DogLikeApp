@@ -1,5 +1,6 @@
 import Foundation
 import UserNotifications
+import SwiftUI
 
 @MainActor
 class DogViewModel: ObservableObject {
@@ -12,7 +13,7 @@ class DogViewModel: ObservableObject {
     @Published var areNotificationsAllowed = false
     @Published var reminderText: String? = ""
     
-    private var repository: DogRepositoryProtocol
+    private let repository: DogRepositoryProtocol
     private let notificationCenter = UNUserNotificationCenter.current()
     
     let didRequestPermissionKey = "didRequestNotificationPermissionOnFirstLaunch"
@@ -27,8 +28,8 @@ class DogViewModel: ObservableObject {
             
             Task {
                 await checkAndRequestNotificationAuthorization()
-//                defaults.set(true, forKey: didRequestPermissionKey)
-//                print("userDefaults: Flag '\(didRequestPermissionKey)' auf true gesetzt.")
+                //                defaults.set(true, forKey: didRequestPermissionKey)
+                //                print("userDefaults: Flag '\(didRequestPermissionKey)' auf true gesetzt.")
             }
         } else {
             print("UserDefaults: Flag '\(didRequestPermissionKey)' bereits gesetzt. Skippe initiale Berechtigungsanfrage.")
@@ -100,7 +101,7 @@ class DogViewModel: ObservableObject {
             
             let content = UNMutableNotificationContent()
             content.title = "🐶🐶🐶 Zeit für DogLike 🐶🐶🐶!"
-            content.body = "Wer wartet heute darauf, von dir entdeckt zu werden? Offne die App und finde es heraus!"
+            content.body = "Wer wartet heute darauf, von dir entdeckt zu werden? Öffne die App und finde es heraus!"
             content.sound = .default
             
             var dateComponents = DateComponents()
@@ -158,52 +159,104 @@ class DogViewModel: ObservableObject {
             self.errorMessage = "Fehler beim Abrufen geplanter Benachrichtigungen"
         }
     }
-        func fetchRandomDogImage() {
-            Task {
-                do {
-                    let url = try await repository.fetchRandomDogImage()
-                    if let breedName = extractBreedName(from: url.absoluteString) {
-                        self.breedName = breedName
-                    } else {
-                        breedName = "No Breed found"
-                    }
-                    dogImageURL = url
-                } catch {
-                    print("Error while loading: \(error)")
+    func fetchRandomDogImage() {
+        Task {
+            do {
+                let url = try await repository.fetchRandomDogImage()
+                if let breedName = extractBreedName(from: url.absoluteString) {
+                    self.breedName = breedName
+                } else {
+                    breedName = "No Breed found"
                 }
+                dogImageURL = url
+            } catch {
+                print("Error while loading: \(error)")
             }
-        }
-        
-        func likeAction() {
-            likeCount += 1
-            fetchRandomDogImage()
-        }
-        
-        func dislikeAction() {
-            dislikeCount += 1
-            fetchRandomDogImage()
-        }
-        
-        func extractBreedName(from urlString: String) -> String? {
-            let searchKeyword = "breeds/"
-            
-            guard let range = urlString.range(of: searchKeyword) else {
-                return nil
-            }
-            
-            let substringFromBreed = urlString[range.upperBound...]
-            var breed = ""
-            for char in substringFromBreed {
-                if char == "/" {
-                    break
-                }
-                breed.append(char)
-            }
-            
-            return breed.isEmpty ? nil : breed
-        }
-        
-        func greeting(name: String) -> String {
-            return "Welcome to DogLike, \(name)!"
         }
     }
+    
+    func likeAction() {
+        likeCount += 1
+        print("Like count: \(likeCount)") // Für Debugging
+        
+        if likeCount > 0 && likeCount % 10 == 0 {
+            print("Like-Meilenstein erreicht: \(likeCount)")
+            
+            Task {
+                await sendMilestoneNotification(type: .like, count: likeCount)
+            }
+        }
+        fetchRandomDogImage()
+    }
+    
+    func dislikeAction() {
+        dislikeCount += 1
+        print("Dislike count: \(dislikeCount)") // Für Debugging
+        
+        if dislikeCount > 0 && dislikeCount % 10 == 0 {
+            print("Dislike-Meilenstein erreicht: \(dislikeCount)")
+            
+            Task {
+                await sendMilestoneNotification(type: .dislike, count: dislikeCount)
+            }
+        }
+        fetchRandomDogImage()
+    }
+    
+    private enum MilestoneType {
+        case like
+        case dislike
+    }
+    
+    private func sendMilestoneNotification(type: MilestoneType, count: Int) async {
+            guard areNotificationsAllowed else {
+                print("Meilenstein-Benachrichtigung nicht gesendet: Keine Berechtigung.")
+                return
+            }
+
+            let content = UNMutableNotificationContent()
+            switch type {
+            case .like:
+                content.title = "🎉 Super, \(count) Likes!"
+                content.body = "Du likest dich durch die Hundewelt! Weiter so!"
+            case .dislike:
+                content.title = "👍 \(count) Entscheidungen getroffen!"
+                content.body = "Du weißt genau, was dir gefällt (oder nicht)! 😉"
+            }
+            content.sound = .default
+        
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
+
+            do {
+                try await notificationCenter.add(request)
+                print("Meilenstein-Benachrichtigung (\(type) - \(count)) erfolgreich geplant.")
+            } catch {
+                print("Fehler beim Planen der Meilenstein-Benachrichtigung: \(error)")
+            }
+        }
+    
+    func extractBreedName(from urlString: String) -> String? {
+        let searchKeyword = "breeds/"
+        
+        guard let range = urlString.range(of: searchKeyword) else {
+            return nil
+        }
+        
+        let substringFromBreed = urlString[range.upperBound...]
+        var breed = ""
+        for char in substringFromBreed {
+            if char == "/" {
+                break
+            }
+            breed.append(char)
+        }
+        
+        return breed.isEmpty ? nil : breed
+    }
+    
+    func greeting(name: String) -> String {
+        return "Welcome to DogLike, \(name)!"
+    }
+}
