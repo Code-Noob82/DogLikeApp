@@ -209,8 +209,9 @@ class DogViewModel: ObservableObject {
     }
     
     private func sendMilestoneNotification(type: MilestoneType, count: Int) async {
+        print("Versuche Meilenstein-Benachrichtigung zu senden. Berechtigung prüfen...\(areNotificationsAllowed)")
             guard areNotificationsAllowed else {
-                print("Meilenstein-Benachrichtigung nicht gesendet: Keine Berechtigung.")
+                print("SENDEN ABGEBROCHEN: Benachrichtigung nicht erteilt.")
                 return
             }
 

@@ -28,6 +28,15 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: 400)
                         .cornerRadius(20)
                         .shadow(radius: 10)
+                        .onTapGesture {
+                            print("--- Image getippt! ---")
+                            if let url = viewModel.dogImageURL {
+                                print("Aktuelle Bild-Url: \(url.absoluteString)")
+                            } else {
+                                print("Aktuelle Bild-Url ist nil!")
+                            }
+                            print("-------------------------------")
+                        }
                 } placeholder: {
                     ProgressView()
                 }
