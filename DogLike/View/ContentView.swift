@@ -37,6 +37,16 @@ struct ContentView: View {
                             }
                             print("-------------------------------")
                         }
+                        .gesture(
+                            LongPressGesture(minimumDuration: 1.5)
+                                .onEnded { gestureFinished in
+                                    if gestureFinished {
+                                        print("Langer Druck erkannt -> Like!")
+                                        viewModel.likeAction()
+                                        animateLike = true
+                                    }
+                                }
+                        )
                 } placeholder: {
                     ProgressView()
                 }
