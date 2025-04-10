@@ -6,6 +6,11 @@ struct ContentView: View {
     @State private var animateDislike = false
     @State private var animateLike = false
     
+    @State private var dragOffset: CGSize = .zero
+    @State private var rotationAngle: Angle = .zero
+    
+    private let swipeThreshold: CGFloat = 50
+    
     var body: some View {
         VStack {
             Spacer()
@@ -28,6 +33,8 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: 400)
                         .cornerRadius(20)
                         .shadow(radius: 10)
+                        .offset(dragOffset)
+                        .rotationEffect(rotationAngle)
                         .onTapGesture {
                             print("--- Image getippt! ---")
                             if let url = viewModel.dogImageURL {
@@ -44,6 +51,38 @@ struct ContentView: View {
                                         print("Langer Druck erkannt -> Like!")
                                         viewModel.likeAction()
                                         animateLike = true
+                                    }
+                                }
+                        )
+                        .gesture(
+                            DragGesture(minimumDistance: 10, coordinateSpace: .local)
+                                .onChanged { value in
+                                    dragOffset = value.translation
+                                    
+                                    let rotationDegrees = Double(value.translation.width / 20.0).clamped(to: -15...15)
+                                    rotationAngle = .degrees(rotationDegrees)
+                                }
+                                .onEnded { value in
+                                    withAnimation(.spring(response: 0.4, dampingFraction: 0.6)) {
+                                        dragOffset = .zero
+                                        rotationAngle = .zero
+                                }
+                                    let horizontalAmount = value.translation.width
+                                    let verticalAmount = value.translation.height
+                                    
+                                    print("Drag beendet: H: \(horizontalAmount), V: \(verticalAmount)")
+                                    
+                                    if abs(horizontalAmount) > swipeThreshold && abs(verticalAmount) < abs(horizontalAmount) / 1.5 {
+                                        
+                                        if horizontalAmount > swipeThreshold {
+                                            print("Swipe nach rechts erkannt -> Like!")
+                                            viewModel.likeAction()
+                                            animateLike = true
+                                        } else {
+                                            print("Swipe nach links erkannt -> Dislike!")
+                                            viewModel.dislikeAction()
+                                            animateDislike = true
+                                        }
                                     }
                                 }
                         )
